@@ -12,14 +12,17 @@ import {
   Reply,
   Search,
   Send,
+  Smile,
   Square,
   Trash2,
+  Tv,
   Video,
   X,
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase.ts';
 import type { NexusConversation, NexusMessage, NexusUser } from '../types/nexus.ts';
 import { Avatar } from './Avatar.tsx';
+import { WatchTogetherPanel } from './WatchTogetherPanel.tsx';
 
 interface ChatPanelProps {
   currentUser: NexusUser;
@@ -36,6 +39,19 @@ interface ChatPanelProps {
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '🔥', '😂', '👏', '🎮'];
+const EMOJI_GRID = [
+  '😀', '😂', '😍', '😎', '🤩', '🥳', '🤔', '😅',
+  '😭', '😡', '👍', '👎', '👏', '🙌', '🙏', '🔥',
+  '❤️', '💙', '✨', '🎉', '🎮', '🎧', '🎤', '🚀',
+];
+const STICKERS = [
+  'GGWP 🏆',
+  'Tô on! 🟢',
+  'Bora call? 🎧',
+  'Olha a tela 🖥️',
+  'Boa noite 🌙',
+  'Show demais 🔥',
+];
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
   currentUser,
@@ -68,6 +84,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [typingUsers, setTypingUsers] = useState<Record<number, string>>({});
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [watchOpen, setWatchOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -173,6 +191,71 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     const content = draft.trim();
     if (!content || sending) return;
     setSending(true);
+    if (!editingMsg && content.startsWith('/')) {
+      const [cmd, ...restParts] = content.split(/\s+/);
+      const rest = restParts.join(' ').trim();
+      if (cmd === '/ajuda') {
+        onToast('Comandos: /enquete Pergunta | A | B · /moeda · /dado [N] · /chamar');
+        setDraft('');
+        setSending(false);
+        return;
+      }
+      if (cmd === '/chamar') {
+        setDraft('');
+        setSending(false);
+        onStartCall('video');
+        return;
+      }
+      if (cmd === '/moeda') {
+        const result = Math.random() < 0.5 ? 'Cara' : 'Coroa';
+        await authFetch('/api/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            channelId: channelId ?? null,
+            conversationId: conversationId ?? null,
+            content: `🪙 Resultado da moeda: ${result}`,
+          }),
+        });
+        setDraft('');
+        setSending(false);
+        return;
+      }
+      if (cmd === '/dado') {
+        const sides = Math.max(2, Math.min(1000, Number(rest) || 6));
+        const rolled = Math.floor(Math.random() * sides) + 1;
+        await authFetch('/api/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            channelId: channelId ?? null,
+            conversationId: conversationId ?? null,
+            content: `🎲 Rolou d${sides}: ${rolled}`,
+          }),
+        });
+        setDraft('');
+        setSending(false);
+        return;
+      }
+      if (cmd === '/enquete') {
+        const pieces = rest.split('|').map((p) => p.trim()).filter(Boolean);
+        if (pieces.length < 3) {
+          onToast('Use: /enquete Pergunta | Opção 1 | Opção 2');
+          setSending(false);
+          return;
+        }
+        await authFetch('/api/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            channelId: channelId ?? null,
+            conversationId: conversationId ?? null,
+            content: '',
+            poll: { question: pieces[0], options: pieces.slice(1, 6) },
+          }),
+        });
+        setDraft('');
+        setSending(false);
+        return;
+      }
+    }
     try {
       if (editingMsg) {
         const res = await authFetch(`/api/messages/${editingMsg.id}`, {
@@ -203,9 +286,21 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
   };
 
+  const sendSticker = async (label: string) => {
+    setEmojiPickerOpen(false);
+    await authFetch('/api/messages', {
+      method: 'POST',
+      body: JSON.stringify({
+        channelId: channelId ?? null,
+        conversationId: conversationId ?? null,
+        content: label,
+      }),
+    });
+  };
+
   const handleFileUpload = async (file: File) => {
-    if (file.size > 10 * 1024 * 1024) {
-      onToast('Limite de 10 MB por arquivo.');
+    if (file.size > 100 * 1024 * 1024) {
+      onToast('Limite técnico de 100 MB por arquivo.');
       return;
     }
     const reader = new FileReader();
@@ -378,6 +473,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setWatchOpen((w) => !w)}
+            title="Assistir juntos"
+            className={`flex h-10 w-10 items-center justify-center rounded-xl hover:bg-white/[0.07] ${
+              watchOpen ? 'text-[#4F7DF3]' : 'text-slate-300'
+            }`}
+          >
+            <Tv className="h-[18px] w-[18px]" />
+          </button>
+          <button
+            type="button"
             onClick={() => setShowPinned((p) => !p)}
             title="Mensagens fixadas"
             className={`flex h-10 w-10 items-center justify-center rounded-xl hover:bg-white/[0.07] ${
@@ -398,6 +503,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Watch Together panel */}
+      {watchOpen && roomKey && (
+        <div className="border-b border-white/[0.07] bg-[#0B0E14] px-3 py-3 sm:px-5">
+          <WatchTogetherPanel
+            roomKey={roomKey}
+            sendWs={sendWs}
+            incomingWsEvent={incomingWsEvent}
+            onClose={() => setWatchOpen(false)}
+          />
+        </div>
+      )}
 
       {/* Search bar */}
       {searchOpen && (
@@ -717,6 +834,39 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
       )}
 
+      {/* Emoji & Sticker picker */}
+      {emojiPickerOpen && (
+        <div className="border-t border-white/[0.07] bg-[#121722] px-4 py-3 space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {STICKERS.map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => void sendSticker(st)}
+                className="rounded-xl bg-[#181F2D] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#4F7DF3]/25"
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-8 gap-1">
+            {EMOJI_GRID.map((em) => (
+              <button
+                key={em}
+                type="button"
+                onClick={() => setDraft((d) => `${d}${em}`)}
+                className="flex h-9 items-center justify-center rounded-lg text-lg hover:bg-white/[0.08]"
+              >
+                {em}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Comandos: /ajuda · /enquete Pergunta | A | B · /moeda · /dado 20 · /chamar
+          </p>
+        </div>
+      )}
+
       {/* Composer */}
       <form
         onSubmit={handleSend}
@@ -736,23 +886,35 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            title="Enviar foto, vídeo ou arquivo"
+            title="Enviar foto, vídeo ou arquivo (até 100 MB)"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/[0.06] hover:text-white"
           >
             <Paperclip className="h-5 w-5" />
           </button>
           <button
             type="button"
+            onClick={() => setEmojiPickerOpen((o) => !o)}
+            title="Emojis, figurinhas e comandos"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-white/[0.06] ${
+              emojiPickerOpen ? 'text-[#4F7DF3]' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Smile className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
             onClick={() => setPollModalOpen(true)}
             title="Criar enquete"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/[0.06] hover:text-white"
+            className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/[0.06] hover:text-white"
           >
             <BarChart2 className="h-5 w-5" />
           </button>
           <input
             value={draft}
             onChange={(e) => handleDraftChange(e.target.value)}
-            placeholder={recording ? `Gravando áudio (${recSeconds}s)...` : 'Escreva uma mensagem...'}
+            placeholder={
+              recording ? `Gravando áudio (${recSeconds}s)...` : 'Mensagem ou /ajuda para comandos...'
+            }
             disabled={recording}
             className="h-11 min-w-0 flex-1 rounded-xl bg-[#181F2D] px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#4F7DF3]/50"
           />

@@ -703,6 +703,30 @@ export async function createChannel(
   }
 }
 
+export async function deleteChannel(userId: number, serverId: number, channelId: number) {
+  try {
+    const [membership] = await db
+      .select()
+      .from(serverMembers)
+      .where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, userId)))
+      .limit(1);
+    if (!membership || !['owner', 'admin', 'mod'].includes(membership.role)) {
+      throw new Error('Apenas administradores ou moderadores podem remover canais.');
+    }
+    const [deleted] = await db
+      .delete(channels)
+      .where(and(eq(channels.id, channelId), eq(channels.serverId, serverId)))
+      .returning();
+    if (!deleted) throw new Error('Canal não encontrado.');
+    return deleted;
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('administradores') || error.message.includes('não encontrado'))) {
+      throw error;
+    }
+    wrapDbError('deleteChannel', error);
+  }
+}
+
 export async function updateMemberRole(actorId: number, serverId: number, targetUserId: number, role: string) {
   try {
     const [actor] = await db

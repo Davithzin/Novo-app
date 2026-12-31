@@ -203,6 +203,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                     >
                       <Flag className="h-4 w-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRespond(f.id, 'reject')}
+                      title="Remover amigo"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#181F2D] text-slate-400 hover:text-rose-400"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </>
                 )}
                 {tab === 'blocked' && (

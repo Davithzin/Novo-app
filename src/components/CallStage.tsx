@@ -8,6 +8,7 @@ import {
   MonitorUp,
   PhoneOff,
   SwitchCamera,
+  Tv,
   Video,
   VideoOff,
   Volume2,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { NexusUser, RtcSettings } from '../types/nexus.ts';
 import { Avatar } from './Avatar.tsx';
+import { WatchTogetherPanel } from './WatchTogetherPanel.tsx';
 
 interface RemotePeerView {
   userId: number;
@@ -28,6 +30,7 @@ interface RemotePeerView {
 
 interface CallStageProps {
   currentUser: NexusUser;
+  roomKey: string;
   roomTitle: string;
   joinedAt: number;
   localStream: MediaStream | null;
@@ -42,6 +45,8 @@ interface CallStageProps {
   peerVolumes: Record<number, number>;
   settings: RtcSettings;
   expanded: boolean;
+  sendWs: (payload: Record<string, unknown>) => void;
+  incomingWsEvent: { seq: number; data: Record<string, unknown> } | null;
   onToggleExpand: () => void;
   onToggleMic: () => void;
   onToggleCam: () => void;
@@ -52,19 +57,24 @@ interface CallStageProps {
   onLeave: () => void;
 }
 
-const VideoTile: React.FC<{ stream: MediaStream; muted?: boolean; volume?: number; className?: string }> = ({
-  stream,
-  muted = false,
-  volume = 1,
-  className = '',
-}) => {
+const VideoTile: React.FC<{
+  stream: MediaStream;
+  muted?: boolean;
+  volume?: number;
+  sinkId?: string;
+  className?: string;
+}> = ({ stream, muted = false, volume = 1, sinkId, className = '' }) => {
   const ref = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.srcObject = stream;
     el.volume = Math.max(0, Math.min(1, volume));
-  }, [stream, volume]);
+    if (!muted && sinkId && 'setSinkId' in el) {
+      const sinkEl = el as HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> };
+      sinkEl.setSinkId?.(sinkId).catch(() => undefined);
+    }
+  }, [stream, volume, sinkId, muted]);
 
   return (
     <video
@@ -79,6 +89,7 @@ const VideoTile: React.FC<{ stream: MediaStream; muted?: boolean; volume?: numbe
 
 export const CallStage: React.FC<CallStageProps> = ({
   currentUser,
+  roomKey,
   roomTitle,
   joinedAt,
   localStream,
@@ -93,6 +104,8 @@ export const CallStage: React.FC<CallStageProps> = ({
   peerVolumes,
   settings,
   expanded,
+  sendWs,
+  incomingWsEvent,
   onToggleExpand,
   onToggleMic,
   onToggleCam,
@@ -106,6 +119,7 @@ export const CallStage: React.FC<CallStageProps> = ({
   const [shareRes, setShareRes] = useState<'720p' | '1080p' | '1440p'>(settings.screenResolution);
   const [shareFps, setShareFps] = useState<15 | 30 | 60>(settings.screenFps);
   const [showSharePicker, setShowSharePicker] = useState(false);
+  const [watchOpen, setWatchOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -201,6 +215,15 @@ export const CallStage: React.FC<CallStageProps> = ({
 
       {/* Main Stage */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col gap-4">
+        {watchOpen && (
+          <WatchTogetherPanel
+            roomKey={roomKey}
+            sendWs={sendWs}
+            incomingWsEvent={incomingWsEvent}
+            onClose={() => setWatchOpen(false)}
+          />
+        )}
+
         {screenOn && screenStream && (
           <div className="relative aspect-video max-h-[56vh] w-full overflow-hidden rounded-3xl border border-white/[0.09] bg-black">
             <VideoTile stream={screenStream} muted className="object-contain" />
@@ -256,10 +279,15 @@ export const CallStage: React.FC<CallStageProps> = ({
                 className="relative overflow-hidden rounded-3xl bg-[#121722] border border-white/[0.08]"
               >
                 {hasVideo ? (
-                  <VideoTile stream={peer.stream} volume={vol} />
+                  <VideoTile stream={peer.stream} volume={vol} sinkId={settings.audioOutputId} />
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center p-6">
-                    <VideoTile stream={peer.stream} volume={vol} className="hidden" />
+                    <VideoTile
+                      stream={peer.stream}
+                      volume={vol}
+                      sinkId={settings.audioOutputId}
+                      className="hidden"
+                    />
                     <Avatar
                       src={peer.avatarUrl}
                       name={peer.displayName}
@@ -390,6 +418,16 @@ export const CallStage: React.FC<CallStageProps> = ({
             }`}
           >
             {screenOn ? <MonitorOff className="h-5 w-5" /> : <MonitorUp className="h-5 w-5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setWatchOpen((w) => !w)}
+            title="Assistir vídeo juntos"
+            className={`flex h-13 w-13 items-center justify-center rounded-2xl transition ${
+              watchOpen ? 'bg-[#4F7DF3] text-white' : 'bg-[#181F2D] text-slate-200 hover:bg-white/[0.12]'
+            }`}
+          >
+            <Tv className="h-5 w-5" />
           </button>
           <button
             type="button"

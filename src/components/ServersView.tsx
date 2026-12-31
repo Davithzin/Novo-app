@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  Compass,
   Copy,
   Hash,
   Lock,
   Plus,
+  Trash2,
   Users,
   Video,
   Volume2,
@@ -23,9 +25,19 @@ import type {
 import { Avatar } from './Avatar.tsx';
 import { ChatPanel } from './ChatPanel.tsx';
 
+interface DiscoverServer {
+  id: number;
+  name: string;
+  description: string;
+  bannerUrl: string;
+  inviteCode: string;
+  isPublic: boolean;
+}
+
 interface ServersViewProps {
   currentUser: NexusUser;
   servers: NexusServer[];
+  discoverServers: DiscoverServer[];
   activeCallRooms: ActiveCallRoom[];
   conversations: NexusConversation[];
   incomingWsEvent: { seq: number; data: Record<string, unknown> } | null;
@@ -40,6 +52,7 @@ interface ServersViewProps {
 export const ServersView: React.FC<ServersViewProps> = ({
   currentUser,
   servers,
+  discoverServers,
   activeCallRooms,
   conversations,
   incomingWsEvent,
@@ -59,6 +72,7 @@ export const ServersView: React.FC<ServersViewProps> = ({
 
   const [createServerOpen, setCreateServerOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
   const [createChannelOpen, setCreateChannelOpen] = useState(false);
   const [createEventOpen, setCreateEventOpen] = useState(false);
 
@@ -238,6 +252,35 @@ export const ServersView: React.FC<ServersViewProps> = ({
     onToast(`Código ${activeServer.inviteCode} copiado!`);
   };
 
+  const handleDeleteChannel = async (channelId: number, name: string) => {
+    if (!activeServer) return;
+    const res = await authFetch(`/api/servers/${activeServer.id}/channels/${channelId}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      await loadServerDetails(activeServer.id);
+      onToast(`Canal "${name}" removido.`);
+    } else {
+      onToast('Não foi possível remover o canal.');
+    }
+  };
+
+  const joinPublicServer = async (inviteCode: string) => {
+    const res = await authFetch('/api/servers/join', {
+      method: 'POST',
+      body: JSON.stringify({ inviteCode }),
+    });
+    const data = (await res.json()) as { server?: NexusServer; error?: string };
+    if (res.ok && data.server) {
+      await onRefreshServers();
+      onSelectServer(data.server.id);
+      setDiscoverOpen(false);
+      onToast(`Você entrou em ${data.server.name}.`);
+    } else {
+      onToast(data.error || 'Erro ao entrar.');
+    }
+  };
+
   const canManage = ['owner', 'admin', 'mod'].includes(myRole);
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
@@ -321,7 +364,15 @@ export const ServersView: React.FC<ServersViewProps> = ({
                 onClick={() => setJoinOpen(true)}
                 className="h-8 flex-1 rounded-lg bg-[#181F2D] text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap"
               >
-                Usar convite
+                Convite
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiscoverOpen(true)}
+                title="Descobrir servidores públicos"
+                className="h-8 px-2.5 rounded-lg bg-[#181F2D] text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1"
+              >
+                <Compass className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -372,7 +423,7 @@ export const ServersView: React.FC<ServersViewProps> = ({
                       const active = selectedChannel?.id === ch.id && ch.type === 'text';
 
                       return (
-                        <div key={ch.id}>
+                        <div key={ch.id} className="group">
                           <button
                             type="button"
                             onClick={() => {
@@ -400,11 +451,33 @@ export const ServersView: React.FC<ServersViewProps> = ({
                               <span className="truncate">{ch.name}</span>
                               {ch.isPrivate && <Lock className="h-3 w-3 shrink-0 text-slate-500" />}
                             </div>
-                            {liveRoom && (
-                              <span className="font-mono text-[11px] tabular-nums text-emerald-400 shrink-0">
-                                {liveRoom.participants.length}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {liveRoom && (
+                                <span className="font-mono text-[11px] tabular-nums text-emerald-400">
+                                  {liveRoom.participants.length}
+                                </span>
+                              )}
+                              {canManage && items.length > 1 && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleDeleteChannel(ch.id, ch.name);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.stopPropagation();
+                                      void handleDeleteChannel(ch.id, ch.name);
+                                    }
+                                  }}
+                                  className="opacity-0 group-hover:opacity-100 rounded p-1 text-slate-500 hover:text-rose-400"
+                                  title="Remover canal"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </span>
+                              )}
+                            </div>
                           </button>
                           {liveRoom && liveRoom.participants.length > 0 && (
                             <div className="ml-8 mb-1.5 space-y-1">
@@ -455,17 +528,18 @@ export const ServersView: React.FC<ServersViewProps> = ({
         )}
       </div>
 
-      {/* Right drawer (Members / Events) */}
+      {/* Right drawer / mobile slide-over (Members / Events) */}
       {rightTab !== 'none' && activeServer && (
-        <div className="hidden xl:flex w-72 shrink-0 flex-col border-l border-white/[0.07] bg-[#10141E] p-4 overflow-y-auto">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-display text-sm font-semibold text-white">
-              {rightTab === 'members' ? `Membros (${members.length})` : 'Eventos agendados'}
-            </h3>
-            <button type="button" onClick={() => setRightTab('none')} className="text-slate-400 hover:text-white">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+        <div className="fixed inset-0 z-40 xl:static xl:inset-auto flex justify-end bg-black/60 xl:bg-transparent backdrop-blur-sm xl:backdrop-blur-none">
+          <div className="flex h-full w-80 max-w-[90vw] xl:w-72 shrink-0 flex-col border-l border-white/[0.07] bg-[#10141E] p-4 overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-display text-sm font-semibold text-white">
+                {rightTab === 'members' ? `Membros (${members.length})` : 'Eventos agendados'}
+              </h3>
+              <button type="button" onClick={() => setRightTab('none')} className="text-slate-400 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
           {rightTab === 'members' ? (
             <div className="space-y-3">
@@ -535,6 +609,52 @@ export const ServersView: React.FC<ServersViewProps> = ({
               )}
             </div>
           )}
+          </div>
+        </div>
+      )}
+
+      {/* Discover Public Servers Modal */}
+      {discoverOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#121722] border border-white/[0.08] p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-semibold text-white">Descobrir comunidades</h3>
+              <button type="button" onClick={() => setDiscoverOpen(false)} className="text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {discoverServers.length === 0 ? (
+              <p className="text-sm text-slate-400 py-6 text-center">Nenhum servidor público disponível.</p>
+            ) : (
+              <div className="space-y-3">
+                {discoverServers.map((d) => {
+                  const alreadyIn = servers.some((s) => s.id === d.id);
+                  return (
+                    <div
+                      key={d.id}
+                      className="flex items-center justify-between gap-3 rounded-2xl bg-[#181F2D] p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-white">{d.name}</p>
+                        <p className="mt-0.5 text-xs text-slate-400 line-clamp-2">{d.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          alreadyIn
+                            ? (onSelectServer(d.id), setDiscoverOpen(false))
+                            : void joinPublicServer(d.inviteCode)
+                        }
+                        className="h-9 px-4 rounded-xl bg-[#4F7DF3] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                      >
+                        {alreadyIn ? 'Abrir' : 'Entrar'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

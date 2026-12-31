@@ -3,17 +3,20 @@ import { onAuthStateChanged } from 'firebase/auth';
 import {
   Bell,
   Calendar,
+  Check,
   Compass,
   Home,
   MessageSquare,
   MonitorUp,
   Phone,
   Plus,
+  Search,
   Settings,
   User as UserIcon,
   Users,
   Video,
   Volume2,
+  X,
 } from 'lucide-react';
 import { auth, authFetch, getIdToken } from './lib/firebase.ts';
 import { useOnlineStatus } from './hooks/usePWAInstall.ts';
@@ -58,6 +61,16 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [servers, setServers] = useState<NexusServer[]>([]);
+  const [discoverServers, setDiscoverServers] = useState<
+    Array<{
+      id: number;
+      name: string;
+      description: string;
+      bannerUrl: string;
+      inviteCode: string;
+      isPublic: boolean;
+    }>
+  >([]);
   const [selectedServerId, setSelectedServerId] = useState<number | null>(null);
   const [conversations, setConversations] = useState<NexusConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<number | null>(null);
@@ -68,6 +81,15 @@ export default function App() {
   const [activeCallRooms, setActiveCallRooms] = useState<ActiveCallRoom[]>([]);
   const [callExpanded, setCallExpanded] = useState(true);
   const [customRoomTitle, setCustomRoomTitle] = useState('');
+
+  const [showNewChat, setShowNewChat] = useState(false);
+  const [newChatIsGroup, setNewChatIsGroup] = useState(false);
+  const [newChatName, setNewChatName] = useState('');
+  const [newChatQuery, setNewChatQuery] = useState('');
+  const [newChatResults, setNewChatResults] = useState<NexusUser[]>([]);
+  const [newChatSelectedIds, setNewChatSelectedIds] = useState<number[]>([]);
+  const [newChatLoading, setNewChatLoading] = useState(false);
+  const [creatingChat, setCreatingChat] = useState(false);
 
   const [settings, setSettings] = useState<RtcSettings>(() => {
     try {
@@ -115,8 +137,19 @@ export default function App() {
   const refreshServers = useCallback(async () => {
     const res = await authFetch('/api/servers');
     if (res.ok) {
-      const data = (await res.json()) as { servers: NexusServer[] };
+      const data = (await res.json()) as {
+        servers: NexusServer[];
+        discover?: Array<{
+          id: number;
+          name: string;
+          description: string;
+          bannerUrl: string;
+          inviteCode: string;
+          isPublic: boolean;
+        }>;
+      };
       setServers(data.servers || []);
+      setDiscoverServers(data.discover || []);
       setSelectedServerId((prev) => prev ?? data.servers?.[0]?.id ?? null);
     }
   }, []);
@@ -264,6 +297,92 @@ export default function App() {
     () => notifications.filter((n) => !n.isRead).length,
     [notifications],
   );
+
+  useEffect(() => {
+    if (!showNewChat) return;
+    const trimmed = newChatQuery.trim();
+    if (!trimmed) {
+      setNewChatResults([]);
+      setNewChatLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setNewChatLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await authFetch(`/api/users/search?q=${encodeURIComponent(trimmed)}`);
+        if (!cancelled && res.ok) {
+          const data = (await res.json()) as { users: NexusUser[] };
+          setNewChatResults(data.users || []);
+        }
+      } finally {
+        if (!cancelled) setNewChatLoading(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [showNewChat, newChatQuery]);
+
+  const candidateUsers = useMemo(() => {
+    const map = new Map<number, NexusUser>();
+    for (const f of friendships) {
+      if (f.status === 'accepted') {
+        map.set(f.friend.id, f.friend);
+      }
+    }
+    for (const u of newChatResults) {
+      if (u.id !== currentUser?.id) {
+        map.set(u.id, u);
+      }
+    }
+    return Array.from(map.values());
+  }, [friendships, newChatResults, currentUser?.id]);
+
+  const closeNewChatModal = () => {
+    setShowNewChat(false);
+    setNewChatIsGroup(false);
+    setNewChatName('');
+    setNewChatQuery('');
+    setNewChatResults([]);
+    setNewChatSelectedIds([]);
+  };
+
+  const toggleNewChatUser = (userId: number) => {
+    setNewChatSelectedIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],
+    );
+  };
+
+  const handleCreateConversation = async () => {
+    if (newChatSelectedIds.length === 0 || creatingChat) return;
+    setCreatingChat(true);
+    try {
+      const isGroup = newChatIsGroup || newChatSelectedIds.length > 1;
+      const res = await authFetch('/api/conversations', {
+        method: 'POST',
+        body: JSON.stringify({
+          memberIds: newChatSelectedIds,
+          isGroup,
+          name: isGroup ? newChatName.trim() || 'Grupo Privado' : undefined,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { conversation: NexusConversation };
+        await refreshConversations();
+        setActiveConvId(data.conversation.id);
+        setTab('messages');
+        closeNewChatModal();
+        showToast(isGroup ? 'Grupo privado criado!' : 'Conversa aberta!');
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || 'Erro ao criar conversa.');
+      }
+    } finally {
+      setCreatingChat(false);
+    }
+  };
 
   const openDmWithUser = async (userId: number) => {
     const res = await authFetch('/api/conversations', {
@@ -624,8 +743,8 @@ export default function App() {
                   <h1 className="font-display text-lg font-bold text-white">Mensagens</h1>
                   <button
                     type="button"
-                    onClick={() => setTab('friends')}
-                    title="Nova conversa"
+                    onClick={() => setShowNewChat(true)}
+                    title="Nova conversa ou grupo"
                     className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#181F2D] text-slate-200 hover:bg-white/[0.1]"
                   >
                     <Plus className="h-4 w-4" />
@@ -711,6 +830,7 @@ export default function App() {
               <ServersView
                 currentUser={currentUser}
                 servers={servers}
+                discoverServers={discoverServers}
                 activeCallRooms={activeCallRooms}
                 conversations={conversations}
                 incomingWsEvent={incomingWsEvent}
@@ -932,6 +1052,7 @@ export default function App() {
       {rtc.activeRoom && (
         <CallStage
           currentUser={currentUser}
+          roomKey={rtc.activeRoom.roomKey}
           roomTitle={rtc.activeRoom.title}
           joinedAt={rtc.activeRoom.joinedAt}
           localStream={rtc.localStream}
@@ -946,6 +1067,8 @@ export default function App() {
           peerVolumes={rtc.peerVolumes}
           settings={settings}
           expanded={callExpanded}
+          sendWs={sendWs}
+          incomingWsEvent={incomingWsEvent}
           onToggleExpand={() => setCallExpanded((e) => !e)}
           onToggleMic={rtc.toggleMic}
           onToggleCam={() => void rtc.toggleCam()}
@@ -955,6 +1078,142 @@ export default function App() {
           onSetPeerVolume={rtc.setPeerVolume}
           onLeave={rtc.leaveCall}
         />
+      )}
+
+      {/* New DM / Private Group Modal */}
+      {showNewChat && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={closeNewChatModal}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-white/[0.08] bg-[#121722] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-white">
+                {newChatIsGroup || newChatSelectedIds.length > 1
+                  ? 'Novo grupo privado'
+                  : 'Nova conversa'}
+              </h2>
+              <button
+                type="button"
+                onClick={closeNewChatModal}
+                aria-label="Fechar"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl bg-[#181F2D] p-1">
+              <button
+                type="button"
+                onClick={() => setNewChatIsGroup(false)}
+                className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
+                  !newChatIsGroup && newChatSelectedIds.length <= 1
+                    ? 'bg-[#4F7DF3] text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Direta
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewChatIsGroup(true)}
+                className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
+                  newChatIsGroup || newChatSelectedIds.length > 1
+                    ? 'bg-[#4F7DF3] text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Grupo privado
+              </button>
+            </div>
+
+            {(newChatIsGroup || newChatSelectedIds.length > 1) && (
+              <input
+                value={newChatName}
+                onChange={(e) => setNewChatName(e.target.value)}
+                placeholder="Nome do grupo (ex: Galera do Game)"
+                className="h-11 w-full rounded-xl bg-[#181F2D] px-3.5 text-sm text-white placeholder-slate-500"
+              />
+            )}
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                value={newChatQuery}
+                onChange={(e) => setNewChatQuery(e.target.value)}
+                placeholder="Buscar por nome ou @usuário..."
+                className="h-11 w-full rounded-xl bg-[#181F2D] pl-10 pr-3.5 text-sm text-white placeholder-slate-500"
+              />
+            </div>
+
+            <div className="max-h-60 overflow-y-auto space-y-1 pr-1">
+              {newChatLoading && (
+                <p className="py-4 text-center text-xs text-slate-400">Buscando pessoas...</p>
+              )}
+              {!newChatLoading && candidateUsers.length === 0 && (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  {newChatQuery.trim()
+                    ? 'Nenhum usuário encontrado.'
+                    : 'Adicione amigos ou busque pelo @usuário acima.'}
+                </p>
+              )}
+              {candidateUsers.map((u) => {
+                const selected = newChatSelectedIds.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => toggleNewChatUser(u.id)}
+                    className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                      selected ? 'bg-[#4F7DF3]/20' : 'hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Avatar
+                        src={u.avatarUrl}
+                        name={u.displayName}
+                        accentColor={u.accentColor}
+                        status={u.online ? u.status : 'offline'}
+                        showStatus
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-white">{u.displayName}</p>
+                        <p className="truncate text-xs text-slate-400">@{u.username}</p>
+                      </div>
+                    </div>
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition ${
+                        selected
+                          ? 'border-[#4F7DF3] bg-[#4F7DF3] text-white'
+                          : 'border-white/[0.15] text-transparent'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={newChatSelectedIds.length === 0 || creatingChat}
+              onClick={() => void handleCreateConversation()}
+              className="h-11 w-full rounded-xl bg-[#4F7DF3] text-sm font-semibold text-white transition hover:bg-[#3f6de3] disabled:opacity-40"
+            >
+              {creatingChat
+                ? 'Criando...'
+                : newChatIsGroup || newChatSelectedIds.length > 1
+                  ? `Criar grupo (${newChatSelectedIds.length})`
+                  : 'Abrir conversa'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Subtle Toast */}

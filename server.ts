@@ -15,6 +15,7 @@ import {
   createOrGetConversation,
   createReport,
   createServer,
+  deleteChannel,
   deleteMessage,
   editMessage,
   getCallHistory,
@@ -63,12 +64,20 @@ const ALLOWED_MIME_EXT: Record<string, string> = {
   'audio/wav': '.wav',
   'video/webm': '.webm',
   'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
+  'video/x-matroska': '.mkv',
+  'audio/flac': '.flac',
+  'audio/aac': '.aac',
   'application/pdf': '.pdf',
+  'application/zip': '.zip',
+  'application/x-zip-compressed': '.zip',
+  'application/json': '.json',
+  'text/csv': '.csv',
   'text/plain': '.txt',
 };
 
 const app = express();
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '140mb' }));
 
 // ---------- WebSocket State (Server-Authoritative Presence, Chat, WebRTC Signaling) ----------
 interface ConnectedClient {
@@ -210,10 +219,73 @@ app.get('/api/rtc/config', requireAuth, (_req, res) => {
       credential: turnCredential,
     });
   }
+  const livekitUrl = process.env['LIVEKIT_URL'];
+  const livekitConfigured = Boolean(
+    livekitUrl && process.env['LIVEKIT_API_KEY'] && process.env['LIVEKIT_API_SECRET'],
+  );
   res.json({
     iceServers,
     turnConfigured: Boolean(turnUrl && turnUser && turnCredential),
+    livekitConfigured,
+    livekitUrl: livekitConfigured ? livekitUrl : null,
   });
+});
+
+function base64UrlEncode(input: string | Buffer): string {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+app.post('/api/rtc/livekit-token', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const apiKey = process.env['LIVEKIT_API_KEY'];
+    const apiSecret = process.env['LIVEKIT_API_SECRET'];
+    const url = process.env['LIVEKIT_URL'];
+    if (!apiKey || !apiSecret || !url) {
+      res.status(503).json({
+        configured: false,
+        error: 'LiveKit SFU não configurado. Configure LIVEKIT_URL, LIVEKIT_API_KEY e LIVEKIT_API_SECRET.',
+      });
+      return;
+    }
+    const current = await getUserByUid(req.user!.uid);
+    if (!current) {
+      res.status(404).json({ error: 'Usuário não encontrado.' });
+      return;
+    }
+    const room = String(req.body?.room || 'nexus-room').slice(0, 80);
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const payload = base64UrlEncode(
+      JSON.stringify({
+        iss: apiKey,
+        sub: String(current.id),
+        name: current.displayName,
+        iat: now,
+        nbf: now - 5,
+        exp: now + 60 * 60 * 24,
+        video: {
+          room,
+          roomJoin: true,
+          canPublish: true,
+          canSubscribe: true,
+          canPublishData: true,
+        },
+      }),
+    );
+    const signature = crypto
+      .createHmac('sha256', apiSecret)
+      .update(`${header}.${payload}`)
+      .digest();
+    const token = `${header}.${payload}.${base64UrlEncode(signature)}`;
+    res.json({ configured: true, url, token, room });
+  } catch (error) {
+    console.error('LiveKit token error:', error);
+    res.status(500).json({ error: 'Erro ao gerar token LiveKit.' });
+  }
 });
 
 app.post('/api/uploads', requireAuth, (req: AuthRequest, res) => {
@@ -235,8 +307,8 @@ app.post('/api/uploads', requireAuth, (req: AuthRequest, res) => {
       return;
     }
     const buf = Buffer.from(match[2], 'base64');
-    if (buf.length > 10 * 1024 * 1024) {
-      res.status(400).json({ error: 'Arquivo excede o limite de 10 MB.' });
+    if (buf.length > 100 * 1024 * 1024) {
+      res.status(400).json({ error: 'Arquivo excede o limite técnico de 100 MB.' });
       return;
     }
     const id = `${crypto.randomBytes(12).toString('hex')}${ext}`;
@@ -504,6 +576,20 @@ app.post('/api/servers/:id/channels', requireAuth, async (req: AuthRequest, res)
     res.json({ channel });
   } catch (error) {
     res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao criar canal.' });
+  }
+});
+
+app.delete('/api/servers/:id/channels/:channelId', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const current = await getUserByUid(req.user!.uid);
+    if (!current) {
+      res.status(404).json({ error: 'Usuário não encontrado.' });
+      return;
+    }
+    await deleteChannel(current.id, Number(req.params.id), Number(req.params.channelId));
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao remover canal.' });
   }
 });
 
@@ -988,6 +1074,29 @@ wss.on('connection', (ws) => {
       if (typeof msg.screenOn === 'boolean') client.screenOn = msg.screenOn;
       if (typeof msg.speaking === 'boolean') client.speaking = msg.speaking;
       broadcastCallRooms();
+      return;
+    }
+
+    if (type === 'watch:sync') {
+      const roomKey = String(msg.roomKey || '');
+      if (!roomKey) return;
+      const payload = {
+        type: 'watch:sync',
+        roomKey,
+        action: String(msg.action || ''),
+        url: typeof msg.url === 'string' ? msg.url.slice(0, 1000) : '',
+        time: typeof msg.time === 'number' ? msg.time : 0,
+        displayName: client.displayName,
+        userId: client.userId,
+      };
+      for (const other of clients.values()) {
+        if (
+          other.ws !== ws &&
+          (other.activeCallRoom === roomKey || other.activeChatRoom === roomKey)
+        ) {
+          sendWs(other.ws, payload);
+        }
+      }
       return;
     }
 
