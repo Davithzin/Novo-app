@@ -8,6 +8,12 @@
     "webContentsDebuggingEnabled": false
   },
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*.firebaseapp.com",
+      "accounts.google.com",
+      "*.googleusercontent.com",
+      "*.run.app"
+    ]
   }
 }

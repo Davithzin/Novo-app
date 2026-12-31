@@ -1,21 +1,45 @@
-import React, { useState } from 'react';
-import { Shield, MonitorUp, Radio, Globe, ArrowRight } from 'lucide-react';
-import { signInWithGoogle } from '../lib/firebase.ts';
+import React, { useEffect, useState } from 'react';
+import { Shield, MonitorUp, Radio, Globe, ArrowRight, ExternalLink } from 'lucide-react';
+import {
+  formatFirebaseAuthError,
+  handleGoogleRedirectResult,
+  signInWithGoogle,
+} from '../lib/firebase.ts';
 
 const HERO_IMG = '/src/assets/images/nexus_auth_hero_1798745608361.jpg';
 
 export const LoginScreen: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showOpenTab, setShowOpenTab] = useState(false);
+
+  useEffect(() => {
+    void handleGoogleRedirectResult().catch((err) => {
+      console.error('Google redirect sign-in error:', err);
+      setError(formatFirebaseAuthError(err));
+      setShowOpenTab(true);
+    });
+  }, []);
 
   const handleGoogleSignIn = async () => {
     setError('');
+    setShowOpenTab(false);
     setLoading(true);
     try {
       await signInWithGoogle();
     } catch (err) {
-      console.error(err);
-      setError('Não foi possível entrar com o Google. Verifique se pop-ups estão permitidos e tente novamente.');
+      console.error('Google sign-in error:', err);
+      const code =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+      setError(formatFirebaseAuthError(err));
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/unauthorized-domain' ||
+        (typeof window !== 'undefined' && window.self !== window.top)
+      ) {
+        setShowOpenTab(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -76,7 +100,18 @@ export const LoginScreen: React.FC = () => {
                 </>
               )}
             </button>
-            {error && <p className="text-xs text-rose-400">{error}</p>}
+            {error && <p className="text-xs leading-relaxed text-rose-400">{error}</p>}
+            {showOpenTab && (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 px-4 rounded-xl bg-[#181F2D] hover:bg-white/[0.1] transition text-slate-200 font-medium text-xs inline-flex items-center justify-center gap-2 w-fit"
+              >
+                <span>Abrir em nova guia para entrar</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
             <p className="text-xs text-slate-500">
               Ao entrar, sua conta exclusiva é criada automaticamente com perfil personalizável, @username e acesso aos servidores abertos.
             </p>
