@@ -1,0 +1,6 @@
+{
+  "name": "NEXUS",
+  "description": "Plataforma de comunicação completa com chat em tempo real, chamadas de voz e vídeo sem limites e compartilhamento de tela em qualquer rede.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
