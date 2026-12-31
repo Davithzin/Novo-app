@@ -24,12 +24,17 @@ npm run dev
 - **TURN (NAT simétrico / redes 4G e 5G restritas)**: `TURN_URL`, `TURN_USER`, `TURN_CREDENTIAL`
 - **LiveKit SFU (salas grandes com dezenas ou centenas de pessoas)**: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` — o endpoint `POST /api/rtc/livekit-token` assina tokens JWT HS256 automaticamente quando configurado.
 
-## Gerar App Android (APK / AAB)
-Você pode empacotar o NEXUS publicado como aplicativo Android nativo usando **Capacitor** ou **Bubblewrap (TWA)**:
+## Gerar App Android (APK automático no GitHub)
+O repositório já inclui o workflow `.github/workflows/android-apk.yml`:
+1. Ao enviar o projeto para a branch `main` (ou clicar em **Actions → Build Android APK → Run workflow** no GitHub), o APK é gerado automaticamente na nuvem.
+2. Quando terminar, baixe o arquivo **`NEXUS-debug.apk`** na seção **Artifacts** da execução.
+3. **(Recomendado)** Para que o APK conecte direto ao seu backend real (login, chat, chamadas e LiveKit), cadastre no GitHub a variável **`NEXUS_SERVER_URL`** em *Settings → Secrets and variables → Actions → Variables* com a URL `https://` do seu servidor publicado.
+
+Você também pode gerar localmente com Capacitor:
 ```bash
 npm install @capacitor/core @capacitor/cli @capacitor/android
-npx cap init NEXUS com.nexus.app --web-dir=dist
 npm run build
 npx cap add android
+npx cap sync android
 npx cap open android
 ```

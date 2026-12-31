@@ -7,9 +7,15 @@ interface SettingsViewProps {
   settings: RtcSettings;
   onChange: (next: RtcSettings) => void;
   turnConfigured: boolean;
+  livekitConfigured?: boolean;
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onChange, turnConfigured }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  onChange,
+  turnConfigured,
+  livekitConfigured = false,
+}) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [micTesting, setMicTesting] = useState(false);
@@ -333,7 +339,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onChange, 
           <h2 className="font-display text-base font-semibold">Comunicação entre redes diferentes</h2>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-400">
-          As chamadas utilizam WebRTC com servidores STUN públicos ({turnConfigured ? 'TURN global ativo' : 'STUN ativo — adicione TURN_URL para NAT simétrico estrito'}),
+          As chamadas utilizam WebRTC com servidores STUN públicos ({turnConfigured ? 'TURN global ativo' : 'STUN ativo — adicione TURN_URL para NAT simétrico estrito'})
+          {' '}e {livekitConfigured ? 'SFU LiveKit ativo para grandes grupos sem limite' : 'modo SFU LiveKit pronto (adicione LIVEKIT_URL, LIVEKIT_API_KEY e LIVEKIT_API_SECRET)'},
           permitindo conexões entre Wi-Fi, 4G, 5G e operadoras diferentes sem exigir a mesma rede local e sem limites artificiais de minutos.
         </p>
       </section>

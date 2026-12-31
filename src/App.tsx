@@ -229,6 +229,7 @@ export default function App() {
       refreshNotifications(),
       refreshEvents(),
       refreshCallHistory(),
+      rtc.loadRtcConfig(),
     ]);
 
     let closed = false;
@@ -1022,6 +1023,7 @@ export default function App() {
               settings={settings}
               onChange={updateSettings}
               turnConfigured={rtc.turnConfigured}
+              livekitConfigured={rtc.livekitConfigured}
             />
           )}
         </div>
