@@ -3,6 +3,7 @@
   "appId": "1:90340988727:web:fa9b65f9b1e35b7918acb2",
   "apiKey": "AIzaSyD2o_sEezyiHOyjA6ISbBdxro3dSDqvBa8",
   "authDomain": "halogen-future-bdrm3.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-1248e0fc-2a0c-40db-8749-a8f5ae0de710",
   "storageBucket": "halogen-future-bdrm3.firebasestorage.app",
   "messagingSenderId": "90340988727",
   "measurementId": "",
