@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import {
   Bell,
   Calendar,
@@ -18,7 +17,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { auth, authFetch, getIdToken } from './lib/firebase.ts';
+import { authFetch, getIdToken, onSessionChange } from './lib/firebase.ts';
 import { useOnlineStatus } from './hooks/usePWAInstall.ts';
 import { useWebRTC } from './hooks/useWebRTC.ts';
 import type {
@@ -194,34 +193,18 @@ export default function App() {
     }
   }, []);
 
-  // Auth listener
+  // Session listener (direct entry without external OAuth)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) {
-        setCurrentUser(null);
-        setAuthReady(true);
+    const unsub = onSessionChange((user) => {
+      setCurrentUser(user);
+      setAuthReady(true);
+      if (!user) {
         wsRef.current?.close();
         wsRef.current = null;
-        return;
-      }
-      try {
-        const res = await authFetch('/api/me');
-        if (res.ok) {
-          const data = (await res.json()) as { user: NexusUser };
-          setCurrentUser(data.user);
-        } else {
-          const err = (await res.json().catch(() => ({}))) as { error?: string };
-          showToast(err.error || 'Erro ao carregar sua conta.');
-        }
-      } catch (err) {
-        console.error('Failed to load profile:', err);
-        showToast('Erro de rede ao carregar sua conta.');
-      } finally {
-        setAuthReady(true);
       }
     });
     return () => unsub();
-  }, [showToast]);
+  }, []);
 
   // Load domain data + WebSocket connection after user loads
   useEffect(() => {

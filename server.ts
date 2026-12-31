@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import * as dotenv from 'dotenv';
-import { adminAuth } from './src/lib/firebase-admin.ts';
+import { createSessionToken, verifySessionToken } from './src/lib/session.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   createChannel,
@@ -345,6 +345,50 @@ app.get('/api/uploads/:filename', (req, res) => {
     return;
   }
   res.sendFile(fullPath);
+});
+
+const enterAttempts = new Map<string, number[]>();
+
+app.post('/api/auth/enter', async (req, res) => {
+  try {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+    const now = Date.now();
+    const recent = (enterAttempts.get(ip) || []).filter((t) => now - t < 60_000);
+    if (recent.length >= 20) {
+      res.status(429).json({ error: 'Muitas tentativas. Aguarde um instante.' });
+      return;
+    }
+    recent.push(now);
+    enterAttempts.set(ip, recent);
+
+    const rawName = String(req.body?.displayName ?? '')
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .trim()
+      .slice(0, 50);
+    if (rawName.length < 2) {
+      res.status(400).json({ error: 'Digite seu nome ou apelido (mínimo 2 letras).' });
+      return;
+    }
+
+    const uid = `nexus_${crypto.randomBytes(12).toString('hex')}`;
+    const email = `${uid}@local.nexus`;
+    const user = await getOrCreateUser({
+      uid,
+      email,
+      displayName: rawName,
+      photoUrl: '',
+    });
+    const token = createSessionToken({
+      uid: user.uid,
+      email: user.email,
+      name: user.displayName,
+      picture: user.avatarUrl || '',
+    });
+    res.json({ token, user });
+  } catch (error) {
+    console.error('Instant enter failed:', error);
+    res.status(500).json({ error: 'Erro ao entrar no NEXUS.' });
+  }
 });
 
 app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
@@ -939,7 +983,11 @@ wss.on('connection', (ws) => {
     if (type === 'auth') {
       try {
         const token = String(msg.token || '');
-        const decoded = await adminAuth.verifyIdToken(token);
+        const decoded = verifySessionToken(token);
+        if (!decoded) {
+          sendWs(ws, { type: 'auth:error', error: 'Sessão inválida.' });
+          return;
+        }
         const user = await getUserByUid(decoded.uid);
         if (!user) {
           sendWs(ws, { type: 'auth:error', error: 'Perfil não encontrado.' });

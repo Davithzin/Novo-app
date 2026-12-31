@@ -1,45 +1,28 @@
-import React, { useEffect, useState } from 'react';
-import { Shield, MonitorUp, Radio, Globe, ArrowRight, ExternalLink } from 'lucide-react';
-import {
-  formatFirebaseAuthError,
-  handleGoogleRedirectResult,
-  signInWithGoogle,
-} from '../lib/firebase.ts';
+import React, { useState } from 'react';
+import { Shield, MonitorUp, Radio, Globe, ArrowRight } from 'lucide-react';
+import { enterNexus } from '../lib/firebase.ts';
 
 const HERO_IMG = '/src/assets/images/nexus_auth_hero_1798745608361.jpg';
 
 export const LoginScreen: React.FC = () => {
+  const [displayName, setDisplayName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [showOpenTab, setShowOpenTab] = useState(false);
 
-  useEffect(() => {
-    void handleGoogleRedirectResult().catch((err) => {
-      console.error('Google redirect sign-in error:', err);
-      setError(formatFirebaseAuthError(err));
-      setShowOpenTab(true);
-    });
-  }, []);
-
-  const handleGoogleSignIn = async () => {
+  const handleEnter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = displayName.trim();
+    if (trimmed.length < 2) {
+      setError('Digite seu nome ou apelido (mínimo 2 letras).');
+      return;
+    }
     setError('');
-    setShowOpenTab(false);
     setLoading(true);
     try {
-      await signInWithGoogle();
+      await enterNexus(trimmed);
     } catch (err) {
-      console.error('Google sign-in error:', err);
-      const code =
-        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
-      setError(formatFirebaseAuthError(err));
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/unauthorized-domain' ||
-        (typeof window !== 'undefined' && window.self !== window.top)
-      ) {
-        setShowOpenTab(true);
-      }
+      console.error('Enter NEXUS error:', err);
+      setError(err instanceof Error ? err.message : 'Não foi possível entrar. Tente novamente.');
     } finally {
       setLoading(false);
     }
@@ -61,8 +44,8 @@ export const LoginScreen: React.FC = () => {
             Conversa livre, chamadas sem limite e tela compartilhada em qualquer rede.
           </h1>
           <p className="mt-5 text-base leading-relaxed text-slate-400">
-            Reúna amigos, servidores e comunidades em um aplicativo feito para celular e desktop. Sem limite de
-            minutos, sem travas de qualidade e pronto para conectar pessoas em Wi-Fi ou dados móveis.
+            Reúna amigos, servidores e comunidades em um aplicativo feito para celular e desktop. Sem login de
+            terceiros, sem limite de minutos e sem travas de qualidade.
           </p>
 
           <div className="mt-8 space-y-3 text-sm text-slate-300">
@@ -76,50 +59,55 @@ export const LoginScreen: React.FC = () => {
             </div>
             <div className="flex items-center gap-3">
               <Globe className="h-4 w-4 text-[#4F7DF3] shrink-0" />
-              <span>Conexão entre redes diferentes com STUN/TURN e reconexão automática</span>
+              <span>Conexão entre redes diferentes com STUN/TURN, LiveKit e reconexão automática</span>
             </div>
             <div className="flex items-center gap-3">
               <Shield className="h-4 w-4 text-[#4F7DF3] shrink-0" />
-              <span>Conta protegida, perfis públicos ou privados e controle de bloqueio</span>
+              <span>Entrada instantânea — escolha seu nome e comece a conversar agora</span>
             </div>
           </div>
 
-          <div className="mt-10 flex flex-col gap-3 max-w-sm">
+          <form onSubmit={handleEnter} className="mt-10 flex flex-col gap-3 max-w-sm">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-400">
+                Seu nome ou apelido
+              </span>
+              <input
+                type="text"
+                autoFocus
+                maxLength={50}
+                value={displayName}
+                onChange={(e) => {
+                  setDisplayName(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder="Ex: Marcos, Ana, Player01"
+                className="h-12 w-full rounded-xl border border-white/[0.08] bg-[#121722] px-4 text-sm text-white placeholder-slate-500 transition focus:border-[#4F7DF3] focus:outline-none"
+              />
+            </label>
             <button
-              type="button"
-              onClick={handleGoogleSignIn}
+              type="submit"
               disabled={loading}
               className="h-12 px-5 rounded-xl bg-[#4F7DF3] hover:bg-[#3f6de3] active:scale-[0.99] transition text-white font-semibold text-sm flex items-center justify-center gap-2.5 disabled:opacity-60 whitespace-nowrap"
             >
               {loading ? (
-                <span>Conectando...</span>
+                <span>Entrando...</span>
               ) : (
                 <>
-                  <span>Entrar com Google</span>
+                  <span>Entrar no NEXUS</span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </button>
             {error && <p className="text-xs leading-relaxed text-rose-400">{error}</p>}
-            {showOpenTab && (
-              <a
-                href={window.location.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="h-10 px-4 rounded-xl bg-[#181F2D] hover:bg-white/[0.1] transition text-slate-200 font-medium text-xs inline-flex items-center justify-center gap-2 w-fit"
-              >
-                <span>Abrir em nova guia para entrar</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
             <p className="text-xs text-slate-500">
-              Ao entrar, sua conta exclusiva é criada automaticamente com perfil personalizável, @username e acesso aos servidores abertos.
+              Não precisa de conta Google, e-mail ou senha. Seu perfil é criado na hora e você já pode entrar nos servidores e chamadas.
             </p>
-          </div>
+          </form>
         </div>
 
         <div className="text-xs text-slate-500">
-          NEXUS · Comunicação direta · Sem assinaturas para chamadas ou tela
+          NEXUS · Entrada direta · Sem assinaturas para chamadas ou tela
         </div>
       </div>
 

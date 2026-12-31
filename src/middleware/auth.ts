@@ -1,9 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
-import type { DecodedIdToken } from 'firebase-admin/auth';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { verifySessionToken, type SessionUser } from '../lib/session.ts';
 
 export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
+  user?: SessionUser;
 }
 
 export const requireAuth = async (
@@ -13,23 +12,22 @@ export const requireAuth = async (
 ): Promise<void> => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Não autorizado: token ausente.' });
+    res.status(401).json({ error: 'Não autorizado: sessão ausente.' });
     return;
   }
 
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
-    res.status(401).json({ error: 'Não autorizado: token vazio.' });
+    res.status(401).json({ error: 'Não autorizado: sessão vazia.' });
     return;
   }
 
-  try {
-    req.user = await adminAuth.verifyIdToken(token);
-    next();
-    return;
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    res.status(401).json({ error: 'Não autorizado: token inválido.' });
+  const sessionUser = verifySessionToken(token);
+  if (!sessionUser) {
+    res.status(401).json({ error: 'Sessão expirada ou inválida. Entre novamente.' });
     return;
   }
+
+  req.user = sessionUser;
+  next();
 };
