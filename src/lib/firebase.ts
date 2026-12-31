@@ -45,7 +45,24 @@ export function formatFirebaseAuthError(err: unknown): string {
   }
 }
 
+function shouldUseRedirectFlow(): boolean {
+  if (typeof window === 'undefined') return false;
+  const inIframe = window.self !== window.top;
+  if (inIframe) return false;
+  const ua = window.navigator.userAgent || '';
+  const hasCapacitor = 'Capacitor' in window;
+  const isAndroidWebView = /; wv\)/i.test(ua) || /Version\/\d+\.\d+.*Chrome/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return hasCapacitor || isAndroidWebView || isStandalone;
+}
+
 export const signInWithGoogle = async () => {
+  if (shouldUseRedirectFlow()) {
+    await signInWithRedirect(auth, googleAuthProvider);
+    return null;
+  }
   try {
     return await signInWithPopup(auth, googleAuthProvider);
   } catch (err) {

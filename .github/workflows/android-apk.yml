@@ -67,7 +67,7 @@ jobs:
 
       - name: Prepare isolated Capacitor Android shell
         env:
-          NEXUS_SERVER_URL: ${{ vars.NEXUS_SERVER_URL || secrets.NEXUS_SERVER_URL || 'https://untitled-90340988727.us-west2.run.app' }}
+          NEXUS_SERVER_URL: ${{ vars.NEXUS_SERVER_URL || secrets.NEXUS_SERVER_URL || 'https://nexus-dtstudio.ai.studio' }}
         run: |
           rm -rf android-shell
           mkdir -p android-shell

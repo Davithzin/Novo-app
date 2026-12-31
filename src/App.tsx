@@ -209,15 +209,19 @@ export default function App() {
         if (res.ok) {
           const data = (await res.json()) as { user: NexusUser };
           setCurrentUser(data.user);
+        } else {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          showToast(err.error || 'Erro ao carregar sua conta.');
         }
       } catch (err) {
         console.error('Failed to load profile:', err);
+        showToast('Erro de rede ao carregar sua conta.');
       } finally {
         setAuthReady(true);
       }
     });
     return () => unsub();
-  }, []);
+  }, [showToast]);
 
   // Load domain data + WebSocket connection after user loads
   useEffect(() => {
